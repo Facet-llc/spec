@@ -21,7 +21,7 @@ classifiers = [
 ]
 dependencies = [
     "PyJWT[crypto]>=2.15.1",
-    "httpx>=0.28.1",
+    "httpx>=0.29.0",
     "cryptography>=51.0.1",
 ]
 
