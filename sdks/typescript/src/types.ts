@@ -79,6 +79,7 @@ export interface AuditRecord {
   agent: string;
   amount?: string;
   currency?: 'USDC';
+  chain?: 'base' | 'base-sepolia';
   tx_hash?: string;
   sig: string;
   kid: string;

@@ -45,7 +45,7 @@ The three open standards we ride:
 - [`SPEC.md`](./SPEC.md): v0.1 protocol spec, RFC-style. Read this if you're implementing a verifier or a Facet-compliant merchant.
 - [`ARCHITECTURE.md`](./ARCHITECTURE.md): how the pieces fit, where the trust boundaries are, the protocol-flow diagram.
 - [`schemas/`](./schemas/): JSON Schema for all six v0.1 endpoints.
-- [`sdks/typescript/`](./sdks/typescript/): `@facet/sdk-js` reference implementation. Verifier (works today) + Terminal client (search/quote/reserve/settle/audit).
+- [`sdks/typescript/`](./sdks/typescript/): `@facet-llc/sdk-js` reference implementation, installed from this repository. Verifier (works today) + Terminal client (search/quote/reserve/settle/audit).
 - [`sdks/typescript/examples/hello-agent/`](./sdks/typescript/examples/hello-agent/): end-to-end demo. One file, walks the whole protocol against `facet.llc`.
 - [`test-vectors/facet-kya/`](./test-vectors/facet-kya/): conformance vectors. Real ES256-signed JWTs, deterministic against frozen `now`. 10 vectors covering happy path + every defense.
 

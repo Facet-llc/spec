@@ -82,7 +82,8 @@ Six round-trips, fully auditable. A Facet KYA carries the agent's identity on ev
 |---|---|---|
 | Agent → Merchant | Facet KYA | Merchant verifies via issuer's JWKS (ES256 + JWKS) |
 | Issuer → Merchant (via JWKS) | Issuer's HTTPS endpoint | Cached per `kid`, allowlisted by `expectedIssuers` |
-| Agent payment → Merchant | Public Base L2 transaction | Merchant checks `tx_hash` matches `to`/`amount` from /v1/reserve |
+| Agent payment → Merchant | Public Base L2 transaction | Merchant checks the transfer against its own reservation: chain, USDC contract, `to`, `amount`, payer, time, and that it has settled nothing before ([`SPEC.md`](./SPEC.md) Section 6.2) |
+| Merchant's payment instructions → Agent | The quote the agent accepted | Agent compares `amount`, `currency`, and `chain` with the quote before it pays (Section 6.1) |
 | Merchant audit → Agent | Ed25519 signature on audit record | Agent verifies via merchant's signing key (in DID document or JWKS) |
 
 Two trust gates matter most:
@@ -118,12 +119,12 @@ The split is deliberate. The protocol grows because anyone can implement it. The
 
 ## SDK shape
 
-`@facet/sdk-js` v0.0.x exposes two surfaces:
+`@facet-llc/sdk-js` v0.0.x exposes two surfaces. It is not on npm: install it from this repository ([`sdks/typescript/`](./sdks/typescript/)).
 
 **Verifier** (merchant-side or agent-side):
 
 ```ts
-import { verifyKYAToken } from '@facet/sdk-js';
+import { verifyKYAToken } from '@facet-llc/sdk-js';
 
 const result = await verifyKYAToken(jwt, {
   audience: 'https://my-merchant.com',
@@ -134,7 +135,7 @@ const result = await verifyKYAToken(jwt, {
 **Terminal client** (agent-side):
 
 ```ts
-import { FacetTerminal } from '@facet/sdk-js';
+import { FacetTerminal } from '@facet-llc/sdk-js';
 
 const facet = new FacetTerminal({ getKYAToken: () => token });
 const search = await facet.searchListings({ q: 'dallas plumbing' });

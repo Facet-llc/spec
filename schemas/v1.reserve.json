@@ -14,17 +14,18 @@
       "type": "object",
       "required": ["reservation_id", "expires_at", "settle_endpoint"],
       "properties": {
-        "reservation_id": { "type": "string" },
+        "reservation_id": { "type": "string", "description": "At least 128 random bits. Only the agent it was made for may use it." },
         "expires_at": { "type": "integer", "description": "Unix epoch seconds when the reservation is released." },
-        "settle_endpoint": { "type": "string", "format": "uri" },
+        "settle_endpoint": { "type": "string", "format": "uri", "pattern": "^https://" },
         "x402_required": {
           "type": "object",
-          "description": "x402 payment instructions returned in the 402 response body.",
+          "description": "x402 payment instructions returned in the 402 response body. A client MUST NOT pay when amount, currency or chain differ from the quote (SPEC.md section 6.1).",
+          "required": ["amount", "currency", "chain", "to"],
           "properties": {
-            "amount": { "type": "string" },
+            "amount": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?$" },
             "currency": { "type": "string", "enum": ["USDC"] },
             "chain": { "type": "string", "enum": ["base", "base-sepolia"] },
-            "to": { "type": "string", "description": "Settlement recipient address." }
+            "to": { "type": "string", "pattern": "^0x[0-9a-fA-F]{40}$", "description": "Settlement recipient address." }
           }
         }
       }

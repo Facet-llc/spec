@@ -1,7 +1,7 @@
 """Generate Facet KYA conformance test vectors.
 
 Produces vectors covering the verifier's mandatory checks per SPEC.md
-section 3 plus the additional defenses in @facet/sdk-js v0.0.2:
+section 3 plus the additional defenses in the TypeScript SDK:
 trust gate, kid enforcement, https issuer enforcement, custom-claim
 type validation, clock tolerance.
 

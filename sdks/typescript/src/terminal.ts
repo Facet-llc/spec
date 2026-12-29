@@ -42,15 +42,22 @@ export class FacetError extends Error {
   }
 }
 
-/** Raised by the SDK when a /v1/reserve hits an x402 payment-required wall. */
+/** What a merchant asks to be paid, and where. */
+export interface PaymentTerms {
+  amount: string;
+  currency: 'USDC';
+  chain: 'base' | 'base-sepolia';
+  to: string;
+}
+
+/**
+ * Raised by the SDK when a /v1/reserve hits an x402 payment-required wall.
+ * What it asks for has the form of a payment, and is what this client was
+ * quoted (SPEC.md section 6.1).
+ */
 export class PaymentRequiredError extends FacetError {
   constructor(
-    public readonly required: {
-      amount: string;
-      currency: 'USDC';
-      chain: 'base' | 'base-sepolia';
-      to: string;
-    },
+    public readonly required: PaymentTerms,
     body: unknown,
   ) {
     super('payment required: x402', 402, body);
@@ -58,10 +65,45 @@ export class PaymentRequiredError extends FacetError {
   }
 }
 
+/** An amount without the zeros that say nothing, to compare it with another. Undefined when it is no amount. */
+function plainAmount(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value.length > 40) return undefined;
+  const [whole = '', part = '0', ...more] = value.split('.');
+  if (more.length > 0 || ![whole, part].every((digits) => /^\d+$/.test(digits))) return undefined;
+  return `${BigInt(whole)}.${part.replace(/0+$/, '')}`;
+}
+
+/** The payment that an answer asks for, checked against the quote when this client has it. */
+function termsOf(body: unknown, quote: QuoteResponse | undefined): PaymentTerms | undefined {
+  const terms = (body as { x402_required?: PaymentTerms } | null | undefined)?.x402_required;
+  if (terms === undefined || terms === null) return undefined;
+  const refuse = (what: string): never => {
+    throw new FacetError(`the payment asked for is not to be made: ${what}`, 402, body);
+  };
+  const amount = plainAmount(terms.amount);
+  if (amount === undefined) refuse('it names no amount');
+  if (terms.currency !== 'USDC') refuse('it names another currency');
+  if (terms.chain !== 'base' && terms.chain !== 'base-sepolia') refuse('it names no chain');
+  if (!/^0x[0-9a-fA-F]{40}$/.test(String(terms.to))) refuse('it names no address');
+  if (quote) {
+    if (amount !== plainAmount(quote.amount)) refuse('the amount is not the one quoted');
+    if (terms.currency !== quote.currency) refuse('the currency is not the one quoted');
+    if (terms.chain !== (quote.chain ?? 'base')) refuse('the chain is not the one quoted');
+  }
+  return terms;
+}
+
+/** How many quotes and reservations a client keeps in mind. */
+const MAX_REMEMBERED = 1000;
+
 /**
  * Client for the hosted Facet Terminal. Wraps the six v0.1 endpoints
  * (capabilities, search, quote, reserve, settle, audit) with Facet KYA
  * authorization and typed responses.
+ *
+ * It remembers what it was quoted, and refuses a reserve or settle answer that
+ * asks for another payment. A client that is made anew for each call cannot:
+ * compare `required` with the quote yourself then.
  *
  * @example
  *   const facet = new FacetTerminal({ getKYAToken: () => process.env.KYA_TOKEN! });
@@ -79,6 +121,8 @@ export class FacetTerminal {
   private readonly fetchImpl: typeof globalThis.fetch;
   private readonly getKYAToken: TerminalConfig['getKYAToken'];
   private readonly timeoutMs: number;
+  /** What was quoted, by the id of the quote and by that of its reservation. */
+  private readonly quoted = new Map<string, QuoteResponse>();
 
   constructor(config: TerminalConfig) {
     this.baseUrl = (config.baseUrl ?? 'https://facet.llc').replace(/\/$/, '');
@@ -101,15 +145,31 @@ export class FacetTerminal {
   }
 
   async requestQuote(req: QuoteRequest): Promise<QuoteResponse> {
-    return this.send<QuoteResponse>('POST', '/v1/quote', req);
+    const quote = await this.send<QuoteResponse>('POST', '/v1/quote', req);
+    this.remember(`q:${quote?.quote_id}`, quote);
+    return quote;
   }
 
   async reserve(req: ReserveRequest): Promise<ReserveResponse> {
-    return this.send<ReserveResponse>('POST', '/v1/reserve', req);
+    const quote = this.quoted.get(`q:${req.quote_id}`);
+    const keep = (body: unknown) => {
+      const id = (body as ReserveResponse | null)?.reservation_id;
+      if (quote && id) this.remember(`r:${id}`, quote);
+    };
+    try {
+      const reservation = await this.send<ReserveResponse>('POST', '/v1/reserve', req, quote);
+      termsOf(reservation, quote);
+      keep(reservation);
+      return reservation;
+    } catch (err) {
+      if (err instanceof PaymentRequiredError) keep(err.body);
+      throw err;
+    }
   }
 
   async settle(req: SettleRequest): Promise<SettleResponse> {
-    return this.send<SettleResponse>('POST', '/v1/settle', req);
+    const quote = this.quoted.get(`r:${req.reservation_id}`);
+    return this.send<SettleResponse>('POST', '/v1/settle', req, quote);
   }
 
   async getAuditRecord(txnId: string): Promise<AuditRecord> {
@@ -119,7 +179,18 @@ export class FacetTerminal {
     return this.send<AuditRecord>('GET', `/v1/audit/${encodeURIComponent(txnId)}`);
   }
 
-  private async send<T>(method: string, path: string, body?: unknown): Promise<T> {
+  private remember(id: string, quote: QuoteResponse): void {
+    const oldest = this.quoted.keys().next().value;
+    if (this.quoted.size >= MAX_REMEMBERED && oldest !== undefined) this.quoted.delete(oldest);
+    this.quoted.set(id, quote);
+  }
+
+  private async send<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    quote?: QuoteResponse,
+  ): Promise<T> {
     const token = await this.getKYAToken();
     const url = `${this.baseUrl}${path}`;
     const headers: Record<string, string> = {
@@ -133,25 +204,26 @@ export class FacetTerminal {
     const controller = new AbortController();
     const timeoutHandle = setTimeout(() => controller.abort(), this.timeoutMs);
     let res: Response;
+    let payload: unknown;
     try {
       res = await this.fetchImpl(url, {
         method,
         headers,
         body: body === undefined ? undefined : JSON.stringify(body),
+        // The credential was made for this host, and goes to no other.
+        redirect: 'error',
         signal: controller.signal,
       });
+      const contentType = res.headers.get('content-type') ?? '';
+      payload = contentType.includes('application/json')
+        ? await res.json().catch(() => null)
+        : await res.text().catch(() => '');
     } finally {
       clearTimeout(timeoutHandle);
     }
 
-    const contentType = res.headers.get('content-type') ?? '';
-    const payload = contentType.includes('application/json')
-      ? await res.json().catch(() => null)
-      : await res.text().catch(() => '');
-
     if (res.status === 402) {
-      const required = (payload as { x402_required?: PaymentRequiredError['required'] })
-        ?.x402_required;
+      const required = termsOf(payload, quote);
       if (required) {
         throw new PaymentRequiredError(required, payload);
       }

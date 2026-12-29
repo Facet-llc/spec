@@ -19,12 +19,12 @@
       "type": "object",
       "required": ["quote_id", "amount", "currency", "expires_at", "reserve_endpoint"],
       "properties": {
-        "quote_id": { "type": "string" },
+        "quote_id": { "type": "string", "description": "At least 128 random bits. Only the agent it was made for may use it." },
         "amount": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?$" },
         "currency": { "type": "string", "enum": ["USDC"] },
         "chain": { "type": "string", "enum": ["base", "base-sepolia"], "default": "base" },
         "expires_at": { "type": "integer", "description": "Unix epoch seconds when this quote stops being valid." },
-        "reserve_endpoint": { "type": "string", "format": "uri" }
+        "reserve_endpoint": { "type": "string", "format": "uri", "pattern": "^https://" }
       }
     }
   }

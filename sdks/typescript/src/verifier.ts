@@ -47,6 +47,9 @@ export interface VerifyResult {
   errors: string[];
 }
 
+/** An issuer signs other tokens with the same keys, an access token for one. */
+const KYA_TYPES = ['kya+jwt', 'pay+jwt', 'kya-pay+jwt'];
+
 const MAX_JWKS_CACHE = 64;
 const remoteJwksCache = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
 
@@ -105,14 +108,16 @@ function mapJoseError(err: unknown): string {
  * Verify a Facet KYA (kya+jwt, pay+jwt, or kya-pay+jwt) per Facet spec section 3.
  *
  * Mandatory checks:
- *   - alg MUST be ES256
+ *   - alg MUST be ES256, and typ that of a Facet KYA
  *   - signature verifies against issuer JWKS
  *   - aud matches options.audience
  *   - iss is in options.expectedIssuers (required unless options.jwks is set)
  *   - iss URL uses https when fetching JWKS remotely
  *   - kid header is present and matches a key in the JWKS
- *   - iat, nbf, exp are valid relative to currentTime (with clockTolerance)
+ *   - iat and exp are there, and iat, nbf, exp are valid relative to currentTime (with clockTolerance)
  *   - custom claims (agent_id, scope) match their declared types
+ *
+ * Whether a token was used before is for the caller to keep: take each `claims.jti` once.
  */
 export async function verifyKYAToken(jwt: string, options: VerifierOptions): Promise<VerifyResult> {
   const header = decodeUnverifiedHeader(jwt);
@@ -123,6 +128,11 @@ export async function verifyKYAToken(jwt: string, options: VerifierOptions): Pro
       verified: false,
       errors: [`unsupported algorithm: expected ES256, got ${String(header.alg)}`],
     };
+  }
+
+  const typ = String(header.typ ?? '').toLowerCase();
+  if (!KYA_TYPES.includes(typ.replace(/^application\//, ''))) {
+    return { verified: false, errors: [`not a Facet KYA: typ is ${typ || 'missing'}`] };
   }
 
   const kid = header.kid;
@@ -159,6 +169,7 @@ export async function verifyKYAToken(jwt: string, options: VerifierOptions): Pro
   const verifyOpts = {
     audience: options.audience,
     algorithms: ['ES256'],
+    requiredClaims: ['exp', 'iat'],
     clockTolerance: options.clockTolerance ?? '30s',
     currentDate: options.currentTime ? new Date(options.currentTime * 1000) : undefined,
   };

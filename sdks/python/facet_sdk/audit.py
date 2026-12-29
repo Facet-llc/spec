@@ -17,6 +17,14 @@ REQUIRED_FIELDS = ("txn_id", "iat", "merchant", "agent", "sig", "kid")
 class AuditVerifierOptions:
     jwks: dict[str, Any]
 
+    expected: dict[str, Any] = field(default_factory=dict)
+    """What you know of the transaction: `merchant` (whose JWKS this is), `agent`
+    (your own DID), `txn_id` (as /v1/settle returned it), and `amount`,
+    `currency`, `chain` and `tx_hash` of the payment. A record that lacks one of
+    these, or says something else, is refused. The signature alone says that the
+    holder of this key signed this text, and not that the text is about your
+    purchase."""
+
 
 @dataclass
 class AuditVerifyResult:
@@ -50,10 +58,15 @@ def verify_audit_record(
       - kid in record matches a JWK in options.jwks
       - JWK is kty=OKP, crv=Ed25519, alg=EdDSA
       - signature verifies over canonical(record without sig+kid)
+      - every field of options.expected is in the record, with that value
     """
     for field_name in REQUIRED_FIELDS:
         if field_name not in record:
             return AuditVerifyResult(False, errors=[f"missing required field: {field_name}"])
+
+    for field_name, value in options.expected.items():
+        if value is None or record.get(field_name) != value:
+            return AuditVerifyResult(False, errors=[f"{field_name} is not the expected one"])
 
     matching = next((k for k in options.jwks["keys"] if k.get("kid") == record["kid"]), None)
     if not matching:

@@ -53,7 +53,7 @@ Requires `pyjwt` and `cryptography`.
 ## Run against a verifier
 
 ```typescript
-import { verifyKYAToken } from '@facet/sdk-js';
+import { verifyKYAToken } from '@facet-llc/sdk-js';
 import vector from './test-vectors/facet-kya/01-valid-kya-jwt.json';
 
 const now = vector.input.now;
