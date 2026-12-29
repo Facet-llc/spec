@@ -33,7 +33,7 @@ Optional:
     pay 250.00 USDC on base to 0xabc...
 ```
 
-The settle step expects a real x402 payment receipt (a real `tx_hash` from a USDC transfer on Base). With the stub `0x000...`, the Terminal returns 402 with payment instructions. That's the SDK's `PaymentRequiredError` showing you exactly what you need to pay.
+The settle step expects a real x402 payment receipt (a real `tx_hash` from a USDC transfer on Base). With the stub `0x000...`, the Terminal returns 402 with payment instructions. That's the SDK's `PaymentRequiredError`: what the merchant asks for. The SDK compares it with the quote this client was given, and raises a plain `FacetError` instead when the amount, the currency, or the chain is another one. Never pay on an answer that you have not compared with the quote.
 
 ## What this example proves
 

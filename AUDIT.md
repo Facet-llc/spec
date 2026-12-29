@@ -16,13 +16,14 @@ Per [`schemas/v1.audit.json`](./schemas/v1.audit.json):
   "agent": "did:facet:agent-1",
   "amount": "250.00",
   "currency": "USDC",
+  "chain": "base",
   "tx_hash": "0xabc...",
   "sig": "<base64url(Ed25519(canonical(record)))>",
   "kid": "merchant-2026-05"
 }
 ```
 
-Required fields: `txn_id`, `iat`, `merchant`, `agent`, `sig`, `kid`. Optional fields: `amount`, `currency`, `tx_hash`.
+Required fields: `txn_id`, `iat`, `merchant`, `agent`, `sig`, `kid`. The record of a transaction that moved money MUST also carry `amount`, `currency`, `chain`, and `tx_hash`.
 
 ## Canonicalization
 
@@ -67,9 +68,12 @@ Verifiers MUST:
 3. Resolve the merchant's JWKS and find the JWK with the matching `kid`.
 4. Validate that `kty=OKP`, `crv=Ed25519`, `alg=EdDSA`.
 5. Verify the Ed25519 signature over the canonical bytes.
-6. Reject if any check fails. No silent fallbacks, no key fuzzy-matching.
+6. Compare the record with the transaction they know of: `merchant` is the one whose JWKS was used, `agent` is the DID that paid, `txn_id` is the one that `/v1/settle` returned, and `amount`, `currency`, `chain`, and `tx_hash` are those of the payment.
+7. Reject if any check fails, or if a field to compare is missing. No silent fallbacks, no key fuzzy-matching.
 
-The reference TypeScript implementation lives in [`sdks/typescript/src/audit.ts`](./sdks/typescript/src/audit.ts) and exposes `verifyAuditRecord(record, options)`.
+A signature alone says that the holder of this key signed this text. It does not say that the text is about your purchase.
+
+The reference TypeScript implementation lives in [`sdks/typescript/src/audit.ts`](./sdks/typescript/src/audit.ts) and exposes `verifyAuditRecord(record, options)`. Step 6 is `options.expected`.
 
 ## Conformance vectors
 

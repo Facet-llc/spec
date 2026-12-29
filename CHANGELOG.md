@@ -26,8 +26,19 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Security
+
+- Section 2.1 (new): ids carry at least 128 random bits, a quote, a reservation, and an audit record are for the agent they were made for, and endpoint addresses are `https` on the merchant's own host.
+- Section 3: a verifier refuses a token without `exp` or `iat`, and one whose `typ` is not that of a Facet KYA.
+- Section 6.1 and 6.2 (new): what an agent compares before it pays, and what a merchant checks before it settles on a transaction hash.
+- Section 7 and AUDIT.md: the record of a transaction that moved money names `amount`, `currency`, `chain`, and `tx_hash`, and a reader compares a record with the transaction it knows of.
+- Schemas: endpoint addresses are `https`, `x402_required` names all four of its fields, amounts and addresses have the form they have everywhere else, and an audit record can name its `chain`.
+- Both SDKs: the Terminal client refuses a payment that is not the one it was quoted and follows no redirect, the audit verifier takes `expected`, and the KYA verifier checks `typ`, `exp`, and `iat`. The Python verifier keeps an issuer's keys for five minutes.
+- CI: read-only token, actions by commit, and Python packages by hash.
+
 ### Changed
 
+- The TypeScript SDK is named `@facet-llc/sdk-js` and is marked private. It was never on npm, and Facet publishes under `@facet-llc` only.
 - Tagline: "the search engine for agentic commerce" became "the index of agent-ready businesses". Sharper category framing.
 - The agent credential is named the Facet KYA throughout the spec, docs, schemas, and SDKs. SPEC.md lists only the open standards Facet composes (Section 1) and cites them in Section 8; identity is Facet's own layer, specified in Section 3. The conformance vectors moved unchanged to `test-vectors/facet-kya/`, and the Python conformance test is now `sdks/python/tests/test_facet_kya_conformance.py`. Verifier behavior is unchanged.
 

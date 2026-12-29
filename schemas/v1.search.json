@@ -46,8 +46,8 @@
           "type": "object",
           "required": ["quote"],
           "properties": {
-            "capabilities": { "type": "string", "format": "uri" },
-            "quote": { "type": "string", "format": "uri" }
+            "capabilities": { "type": "string", "format": "uri", "pattern": "^https://" },
+            "quote": { "type": "string", "format": "uri", "pattern": "^https://" }
           }
         }
       }

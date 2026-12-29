@@ -46,6 +46,12 @@ GET  /.well-known/oauth-protected-resource   → RFC 9728 metadata. See Section 
 
 Full request/response schemas: see [`schemas/`](./schemas).
 
+### 2.1 Ids, addresses, and who may read an answer
+
+- A `quote_id`, a `reservation_id`, and a `txn_id` MUST each carry at least 128 bits from a cryptographic random source.
+- A merchant MUST answer a request that names a quote, a reservation, or an audit record only to the agent it was made for, as the verified credential names that agent. To anyone else it MUST answer as if the id did not exist. A valid credential alone is not enough.
+- Every endpoint address in an answer MUST be an `https` address on the merchant's own host. A client MUST refuse any other, and MUST NOT send a credential to a host other than the one the credential was made for.
+
 ## 3. Identity (KYA)
 
 Agents identify themselves to merchants with a bearer credential on the `Authorization` header. Two credential types are accepted; see Section 5 for how a client chooses between them.
@@ -58,6 +64,8 @@ A Facet KYA is an ES256 JWT with `typ: kya+jwt`. The verifier MUST:
 - Cache JWKS responses per `kid` for no more than 24h
 
 Merchants advertise their accepted issuers; a default issuer is published in the merchant's discovery bundle. Implementations SHOULD use edge-cached JWKS resolution where available for global low-latency verification.
+
+A verifier MUST also refuse a token without `exp` or `iat`, and a token whose `typ` is not that of a Facet KYA: an issuer signs other tokens with the same keys. A merchant SHOULD take each `jti` once.
 
 KYA answers **who the agent is**. It does not describe how the agent pays; that is Section 6.
 
@@ -184,7 +192,7 @@ WWW-Authenticate: Bearer resource_metadata="https://<merchant-host>/.well-known/
 
 That header is what starts the flow: it is how a client with no prior knowledge of Facet finds the authorization server. A request bearing a valid KYA is unaffected.
 
-**Scope is advertised but not yet enforced.** `mcp:tools` is the defined scope value and is what `scopes_supported` names. In this revision, per-tool authorization is decided by the presence of a valid, correctly-audienced credential, not by the scope it carries. A client MUST NOT rely on requesting a narrower scope to constrain what its own token can do. Scope-based refusal (`403` with `error="insufficient_scope"`) is reserved for a future revision; implementations SHOULD NOT advertise it as an access control until they enforce it.
+**Scope is advertised but not yet enforced.** `mcp:tools` is the defined scope value and is what `scopes_supported` names. In this revision, which tools a caller may use is decided by the presence of a valid, correctly-audienced credential, not by the scope it carries. Whose quote, reservation, or record a call may read is decided by Section 2.1. A client MUST NOT rely on requesting a narrower scope to constrain what its own token can do. Scope-based refusal (`403` with `error="insufficient_scope"`) is reserved for a future revision; implementations SHOULD NOT advertise it as an access control until they enforce it.
 
 ### 5.4 Obtaining a token
 
@@ -202,6 +210,24 @@ A client authenticates to the token endpoint with a `private_key_jwt` client ass
 
 Settlement MUST follow x402. Currency MUST be USDC on Base L2 in v0.1. Multi-rail settlement is selected per the `stp` claim in the Facet KYA.
 
+### 6.1 What an agent checks before it pays
+
+`x402_required` MUST name `amount`, `currency`, `chain`, and `to`. Its amount, currency, and chain MUST be those of the quote. An agent MUST compare them with the quote it accepted, and MUST NOT pay when one is missing or differs.
+
+### 6.2 What a merchant checks before it settles
+
+A transaction hash is public: everyone who reads the chain has it. A merchant that settles on one MUST look it up on the chain that its own reservation names, and not on the one that the request names. It MUST settle only when all of these hold:
+
+- The transaction succeeded, and is as deep in the chain as the merchant requires.
+- It holds a `Transfer` event of that chain's USDC contract, to the reservation's address, for the reservation's amount.
+- The payer is a wallet that the agent has proved to hold: the wallet its credential is bound to, or one that signed for this reservation.
+- The transfer is later than the reservation.
+- The same transfer has settled nothing before.
+
+`amount` and `chain` in `x402_payment` are what the client says of its own payment. A merchant MUST refuse a request in which one of them differs from the reservation. A transfer on a test network MUST NOT settle a reservation that was priced on a live one.
+
+In place of a hash, an implementation SHOULD take a signed x402 authorization whose nonce is bound to the reservation. It names its payer, and it can be used once.
+
 ## 7. Audit (Ed25519)
 
 Every settled transaction returns a signed audit record. This is Facet-specific and is not part of the x402 spec.
@@ -212,10 +238,16 @@ Every settled transaction returns a signed audit record. This is Facet-specific 
   "iat": 1714752000,
   "merchant": "did:facet:...",
   "agent": "did:facet:...",
+  "amount": "250.00",
+  "currency": "USDC",
+  "chain": "base",
+  "tx_hash": "0x...",
   "sig": "<Ed25519 over the canonical body>",
   "kid": "<merchant signing key id>"
 }
 ```
+
+The record of a transaction that moved money MUST carry `amount`, `currency`, `chain`, and `tx_hash`. Without them it proves that something was settled, and not what.
 
 Verifier semantics for audit records: see [`AUDIT.md`](./AUDIT.md).
 

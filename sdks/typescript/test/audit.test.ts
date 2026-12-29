@@ -49,3 +49,30 @@ describe('Ed25519 audit-record verifier conformance', () => {
     });
   }
 });
+
+describe('what a record is about', () => {
+  const [valid] = loadVectors();
+  const { record, jwks } = valid!.input;
+
+  it('is compared with what the reader knows', async () => {
+    const { merchant, agent, txn_id, amount } = record;
+    const expected = { merchant, agent, txn_id, amount };
+    expect(await verifyAuditRecord(record, { jwks, expected })).toMatchObject({ verified: true });
+    for (const wrong of [
+      { merchant: 'did:facet:somebody-else' },
+      { txn_id: 'txn_of_another_purchase' },
+      { amount: '0.01' },
+      { chain: 'base' as const }, // this record does not say
+      { agent: undefined }, // nor does the reader
+    ]) {
+      const result = await verifyAuditRecord(record, { jwks, expected: { ...expected, ...wrong } });
+      expect(result.verified, JSON.stringify(wrong)).toBe(false);
+      expect(result.errors[0]).toContain('is not the expected one');
+    }
+  });
+
+  it('has every field in its signature, whatever its name', async () => {
+    const added = JSON.parse(`{"__proto__": "x", ${JSON.stringify(record).slice(1)}`);
+    expect(await verifyAuditRecord(added, { jwks })).toMatchObject({ verified: false });
+  });
+});

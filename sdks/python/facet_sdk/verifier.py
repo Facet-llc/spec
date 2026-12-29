@@ -2,10 +2,42 @@
 
 from __future__ import annotations
 
+import threading
+import time
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Any
 
 import jwt as pyjwt
+
+# An issuer signs other tokens with the same keys, an access token for one.
+KYA_TYPES = ("kya+jwt", "pay+jwt", "kya-pay+jwt")
+
+MAX_ISSUERS = 64
+KEYS_FOR = 300.0  # seconds that an issuer's keys are taken from memory
+ASK_AGAIN_AFTER = 30.0  # and how soon a key that is not among them makes us look again
+_issuer_keys: OrderedDict[str, tuple[float, dict[str, Any]]] = OrderedDict()
+_issuer_lock = threading.Lock()
+
+
+def _issuer_key(url: str, kid: str) -> Any:
+    """The issuer's key of this name. Its keys are kept, so that a caller with a
+    worthless token cannot have them fetched for every request."""
+    now = time.monotonic()
+    with _issuer_lock:
+        at, keys = _issuer_keys.get(url, (float("-inf"), {}))
+    age = now - at
+    if age >= KEYS_FOR or (kid not in keys and age >= ASK_AGAIN_AFTER):
+        key_set = pyjwt.PyJWKClient(url, cache_keys=False, timeout=5).get_jwk_set(refresh=True)
+        keys = {key.key_id: key.key for key in key_set.keys if key.key_id}
+        with _issuer_lock:
+            _issuer_keys[url] = (now, keys)
+            _issuer_keys.move_to_end(url)
+            while len(_issuer_keys) > MAX_ISSUERS:
+                _issuer_keys.popitem(last=False)
+    if kid not in keys:
+        raise KeyError(f"no key in the issuer's JWKS matching kid={kid}")
+    return keys[kid]
 
 
 @dataclass
@@ -60,14 +92,17 @@ def verify_kya_token(token: str, options: VerifierOptions) -> VerifyResult:
     """Verify a Facet KYA.
 
     Mandatory checks:
-      - alg MUST be ES256
+      - alg MUST be ES256, and typ that of a Facet KYA
       - signature verifies against the issuer JWKS
       - aud matches options.audience
       - iss is in options.expected_issuers (required unless options.jwks set)
       - iss URL uses https when fetching JWKS remotely
       - kid header is present and matches a key in the JWKS
-      - iat, nbf, exp are valid (with clock_tolerance leeway)
+      - iat and exp are there, and iat, nbf, exp are valid (with clock_tolerance leeway)
       - custom claims (agent_id, scope) match their declared types
+
+    Whether a token was used before is for the caller to keep: take each
+    `claims["jti"]` once.
     """
     try:
         header = pyjwt.get_unverified_header(token)
@@ -79,6 +114,10 @@ def verify_kya_token(token: str, options: VerifierOptions) -> VerifyResult:
             False,
             errors=[f"unsupported algorithm: expected ES256, got {header.get('alg')}"],
         )
+
+    typ = str(header.get("typ") or "").lower().removeprefix("application/")
+    if typ not in KYA_TYPES:
+        return VerifyResult(False, errors=[f"not a Facet KYA: typ is {typ or 'missing'}"])
 
     kid = header.get("kid")
     if not isinstance(kid, str) or not kid:
@@ -120,13 +159,12 @@ def verify_kya_token(token: str, options: VerifierOptions) -> VerifyResult:
                 False, errors=["issuer must use https for remote JWKS resolution"]
             )
         try:
-            jwks_client = pyjwt.PyJWKClient(f"{iss}/.well-known/jwks.json", timeout=5)
-            signing_key = jwks_client.get_signing_key(kid).key
+            signing_key = _issuer_key(f"{iss.rstrip('/')}/.well-known/jwks.json", kid)
         except Exception as e:
             return VerifyResult(False, errors=[f"jwks fetch failed: {e}"])
 
     decode_options: dict[str, Any] = {
-        "leeway": options.clock_tolerance,
+        "require": ["exp", "iat"],
     }
     if options.current_time is not None:
         # pyjwt only honors wall clock; defer iat/nbf/exp to the manual check
@@ -156,11 +194,13 @@ def verify_kya_token(token: str, options: VerifierOptions) -> VerifyResult:
         return VerifyResult(False, errors=[str(e)])
 
     if options.current_time is not None:
-        exp = verified.get("exp")
-        nbf = verified.get("nbf")
-        if isinstance(exp, int) and exp + options.clock_tolerance < options.current_time:
+        exp = verified["exp"]
+        nbf = verified.get("nbf", verified["iat"])
+        if not all(isinstance(at, (int, float)) for at in (exp, nbf)):
+            return VerifyResult(False, errors=["exp and nbf must be numbers"])
+        if exp + options.clock_tolerance < options.current_time:
             return VerifyResult(False, errors=["expired"])
-        if isinstance(nbf, int) and nbf - options.clock_tolerance > options.current_time:
+        if nbf - options.clock_tolerance > options.current_time:
             return VerifyResult(False, errors=["token not yet valid"])
 
     ok, reason = _validate_custom_claims(verified)

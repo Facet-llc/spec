@@ -1,15 +1,19 @@
-# @facet/sdk-js
+# @facet-llc/sdk-js
 
-Reference TypeScript SDK for the [Facet Protocol](https://github.com/facet-llc/protocol). Facet KYA verifier today; Terminal client coming in v0.1.0.
+Reference TypeScript SDK for the [Facet Protocol](https://github.com/facet-llc/spec): a Facet KYA verifier, an audit-record verifier, and a Terminal client.
+
+It is not on npm. Facet publishes under `@facet-llc` only: a package of another scope is somebody else's. Install this one from the repository:
 
 ```bash
-npm install @facet/sdk-js
+git clone https://github.com/facet-llc/spec
+(cd spec/sdks/typescript && npm ci && npm run build)
+npm install ./spec/sdks/typescript
 ```
 
 ## Verify a Facet KYA
 
 ```typescript
-import { verifyKYAToken } from '@facet/sdk-js';
+import { verifyKYAToken } from '@facet-llc/sdk-js';
 
 const result = await verifyKYAToken(jwt, {
   audience: 'https://my-merchant.example.com',
@@ -35,7 +39,7 @@ const result = await verifyKYAToken(jwt, {
 ## Run against the conformance vectors
 
 ```typescript
-import { verifyKYAToken } from '@facet/sdk-js';
+import { verifyKYAToken } from '@facet-llc/sdk-js';
 import vector from '../../test-vectors/facet-kya/01-valid-kya-jwt.json' with { type: 'json' };
 
 const result = await verifyKYAToken(vector.input.jwt, {

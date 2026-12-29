@@ -5,7 +5,7 @@ export { verifyAuditRecord } from './audit.js';
 export type { AuditVerifierOptions, AuditVerifyResult } from './audit.js';
 
 export { FacetTerminal, FacetError, PaymentRequiredError } from './terminal.js';
-export type { TerminalConfig, SearchOptions } from './terminal.js';
+export type { PaymentTerms, TerminalConfig, SearchOptions } from './terminal.js';
 
 export type {
   Listing,

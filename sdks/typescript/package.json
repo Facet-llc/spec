@@ -1,6 +1,7 @@
 {
-  "name": "@facet/sdk-js",
+  "name": "@facet-llc/sdk-js",
   "version": "0.0.1",
+  "private": true,
   "description": "Reference TypeScript SDK for the Facet Protocol. Facet KYA verifier and Terminal client.",
   "main": "dist/index.js",
   "module": "dist/index.mjs",
@@ -47,9 +48,6 @@
   },
   "bugs": "https://github.com/facet-llc/protocol/issues",
   "license": "Apache-2.0",
-  "publishConfig": {
-    "access": "public"
-  },
   "engines": {
     "node": ">=18"
   }
